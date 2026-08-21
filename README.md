@@ -1,215 +1,122 @@
-# ⚡ Apireon
+# Apireon
 
-**Describe it. Deploy it. Done.**
+Natural-language API prototyping with schema generation, validated JSONB storage, generated documentation, and a universal REST router.
 
-Turn natural language into live REST APIs with documentation, a playground, and database hosting — instantly.
+> Portfolio status: functional prototype. The application builds successfully and its deterministic core is covered by automated tests. It is not presented as a production SaaS service.
 
-![Next.js](https://img.shields.io/badge/Next.js-14-black) ![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue) ![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-green) ![Tailwind](https://img.shields.io/badge/Tailwind-3.4-cyan)
+## Why this project exists
 
----
+API prototypes often require the same setup work: model a schema, create routes, validate payloads, configure persistence, and write documentation. Apireon explores a different interface: describe the domain in plain language, turn that description into a constrained schema, and expose the resulting resources through one reusable API layer.
 
-## Architecture Overview
+The interesting engineering problem is not the prompt box. It is the boundary between probabilistic schema generation and deterministic enforcement.
 
+## System architecture
+
+```mermaid
+flowchart TD
+    A["Natural-language specification"] --> B["Architect engine"]
+    B --> C["Constrained schema"]
+    C --> D["Project metadata in PostgreSQL"]
+    E["REST request"] --> F["API key and rate checks"]
+    F --> G["Schema validator"]
+    G --> H["Universal JSONB router"]
+    H --> I["Records and request log"]
+    C --> J["Generated API documentation"]
 ```
-User Prompt → Architect Engine (Claude AI) → Schema (JSONB)
-                                                ↓
-                                          Project Created
-                                                ↓
-                                    Universal API Router
-                                     /api/v1/[apiKey]/[resource]
-                                                ↓
-                                    ┌──────────────────┐
-                                    │  data_records     │
-                                    │  (universal JSONB) │
-                                    └──────────────────┘
-```
 
-**Key Design Decision**: No `CREATE TABLE` for user APIs. All user data lives in a single `data_records` table using JSONB payloads, validated against the project's `schema_definition`.
+The architect engine can use Anthropic's Messages API. If that call is unavailable, a deterministic pattern-based generator keeps the local flow testable.
 
----
+## What is implemented
 
-## Quick Start
+- Natural-language-to-schema generation with constrained field types
+- Deterministic fallback schema generation
+- Dynamic REST endpoints for `GET`, `POST`, `PUT`, and `DELETE`
+- Runtime payload validation, including unknown-field rejection
+- Supabase/PostgreSQL persistence using a shared JSONB record model
+- API-key lookup, request logging, rate-limit checks, and usage accounting
+- OTP authentication routes and dashboard views
+- Generated public documentation and code snippets
+- Reproducible production build and automated unit tests
 
-### 1. Clone & Install
+## Engineering decisions
+
+### Constrain AI output at the boundary
+
+Model output is parsed into a small schema vocabulary: `string`, `number`, `boolean`, `uuid`, `email`, `url`, `date`, `array`, and `object`. Runtime writes are validated against that schema before persistence. The model proposes structure; deterministic code enforces it.
+
+### Prefer one data plane during prototyping
+
+Generated APIs share a `data_records` table with JSONB payloads rather than issuing dynamic DDL. This makes project creation fast and keeps the router generic. The trade-off is weaker database-level typing and fewer relational guarantees than dedicated tables would provide.
+
+### Keep the fallback explicit
+
+The fallback generator is not described as equivalent to an LLM. It exists so the workflow remains demonstrable and testable without a paid model call.
+
+## Quality gates
 
 ```bash
-git clone <your-repo>
-cd apireon
-npm install
+npm ci
+npm run check
+npm audit --omit=dev
 ```
 
-### 2. Supabase Setup
+`npm run check` performs TypeScript checking, unit tests, and a production build. GitHub Actions runs the same checks for proposed changes.
 
-1. Create a new project at [supabase.com](https://supabase.com)
-2. Go to **SQL Editor** and run the contents of `supabase/schema.sql`
-3. Copy your project credentials
+## Local setup
 
-### 3. Environment Variables
+Requirements:
+
+- Node.js 20.9 or newer
+- A Supabase project
+- An Anthropic API key only if AI schema generation is required
 
 ```bash
+git clone https://github.com/codestarnischal/Apireon.git
+cd Apireon
+npm ci
 cp .env.example .env.local
-```
-
-Fill in:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-ANTHROPIC_API_KEY=sk-ant-your-key   # For AI schema generation
-NEXT_PUBLIC_APP_URL=http://localhost:3000
-```
-
-### 4. Run
-
-```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000)
+Apply `supabase/schema.sql` in the Supabase SQL editor, then configure the values documented in `.env.example`. Never commit real credentials.
 
----
+## API surface
 
-## File Tree
+| Method | Route | Behavior |
+|---|---|---|
+| `GET` | `/api/v1/{apiKey}/{resource}` | List records |
+| `GET` | `/api/v1/{apiKey}/{resource}?id={uuid}` | Fetch one record |
+| `POST` | `/api/v1/{apiKey}/{resource}` | Validate and create |
+| `PUT` | `/api/v1/{apiKey}/{resource}?id={uuid}` | Validate and update |
+| `DELETE` | `/api/v1/{apiKey}/{resource}?id={uuid}` | Delete one record |
 
-```
-apireon/
-├── app/
-│   ├── api/
-│   │   ├── v1/[apiKey]/[resource]/
-│   │   │   └── route.ts              ← Universal API Router (GET/POST/PUT/DELETE)
-│   │   ├── architect/
-│   │   │   └── route.ts              ← Schema generation endpoint
-│   │   └── usage/
-│   │       └── route.ts              ← Usage stats endpoint
-│   ├── (dashboard)/
-│   │   ├── layout.tsx                ← Dashboard shell with sidebar
-│   │   ├── overview/page.tsx         ← API overview + resource manager
-│   │   ├── playground/page.tsx       ← Interactive API playground
-│   │   ├── docs/page.tsx             ← Auto-generated documentation
-│   │   └── settings/page.tsx         ← Usage, billing, account
-│   ├── (auth)/
-│   │   ├── login/page.tsx
-│   │   └── signup/page.tsx
-│   ├── docs/[apiKey]/
-│   │   ├── page.tsx                  ← Public shareable API docs (SSR)
-│   │   └── PublicDocsClient.tsx
-│   ├── globals.css                   ← Global styles, glassmorphism, utilities
-│   ├── layout.tsx                    ← Root layout
-│   └── page.tsx                      ← Landing page with Magic Input
-├── lib/
-│   ├── services/
-│   │   ├── architect-engine.ts       ← AI schema generation (Claude API)
-│   │   └── rate-limiter.ts           ← Rate limiting + usage tracking
-│   ├── validators/
-│   │   └── schema-validator.ts       ← JSONB payload validation engine
-│   ├── utils/
-│   │   ├── code-snippets.ts          ← curl/JS/Python snippet generator
-│   │   └── constants.ts              ← Pricing tiers, app config
-│   └── supabase.ts                   ← Supabase client (anon + admin)
-├── types/
-│   └── index.ts                      ← Full TypeScript type definitions
-├── supabase/
-│   └── schema.sql                    ← Complete database schema + RLS
-├── tailwind.config.ts
-├── tsconfig.json
-├── next.config.js
-├── postcss.config.js
-├── package.json
-├── .env.example
-└── README.md
+## Repository map
+
+```text
+app/                  Next.js UI and route handlers
+components/           Shared interface components
+lib/services/         Schema generation and rate limiting
+lib/validators/       Deterministic payload validation
+lib/utils/            Code snippets and configuration
+supabase/schema.sql   Database schema and row-level security
+tests/                Unit tests for deterministic core behavior
+types/                Shared TypeScript types
 ```
 
----
+## Current limitations
 
-## Core Systems
+- JSONB storage does not provide generated, per-project relational schemas.
+- The fallback generator recognizes a finite set of domain patterns.
+- Rate limiting is database-backed rather than optimized for high-throughput distributed traffic.
+- End-to-end tests against an isolated Supabase project are still needed.
+- Observability, abuse controls, and deployment hardening remain future work.
 
-### 1. Architect Engine (`lib/services/architect-engine.ts`)
+These constraints are part of the engineering record, not hidden behind a production-readiness claim.
 
-Converts natural language → JSONB schema using Claude API.
+## Author
 
-```
-Input:  "I need a bookstore API with authors and books"
-Output: {
-  "books": { "title": "string", "isbn": "string", "price": "number", ... },
-  "authors": { "name": "string", "bio": "string", "email": "email", ... }
-}
-```
-
-Falls back to a deterministic pattern matcher if AI is unavailable.
-
-### 2. Universal API Router (`app/api/v1/[apiKey]/[resource]/route.ts`)
-
-Single dynamic route handles ALL user APIs:
-
-| Method | URL | Description |
-|--------|-----|-------------|
-| `GET` | `/api/v1/{key}/{resource}` | List records (paginated) |
-| `GET` | `/api/v1/{key}/{resource}?id={uuid}` | Get single record |
-| `POST` | `/api/v1/{key}/{resource}` | Create record (validated) |
-| `PUT` | `/api/v1/{key}/{resource}?id={uuid}` | Update record (partial) |
-| `DELETE` | `/api/v1/{key}/{resource}?id={uuid}` | Delete record |
-
-Every request is: rate-limited → credit-checked → validated → logged.
-
-### 3. Schema Validator (`lib/validators/schema-validator.ts`)
-
-Validates POST/PUT payloads against the project's `schema_definition`:
-
-- **string**: Non-empty, max 10,000 chars
-- **number**: Valid number, not NaN
-- **boolean**: true/false only
-- **uuid**: UUID v4 format
-- **email**: Valid email format
-- **url**: Starts with http(s)://
-- **date**: ISO 8601 parseable
-- **array**: Must be JSON array
-- **object**: Must be JSON object
-
-### 4. Rate Limiter (`lib/services/rate-limiter.ts`)
-
-- Tracks requests per project per minute via `request_log` table
-- Configurable per-project limits (60/min free, 300/min pro, 1000/min enterprise)
-- Increments user credit usage
-- Returns 429 with reset time when exceeded
-
----
-
-## Database Schema
-
-Three core tables (no dynamic DDL):
-
-- **`profiles`** — User accounts, plan, credit tracking
-- **`projects`** — API definitions with JSONB `schema_definition`
-- **`data_records`** — Universal data store with JSONB `payload`
-- **`request_log`** — Every API call logged for usage/rate limiting
-
-Row Level Security enabled on all tables. API routes use the service role key.
-
----
-
-## Pricing Tiers
-
-| Feature | Free | Pro ($29/mo) | Enterprise ($149/mo) |
-|---------|------|-------------|---------------------|
-| Requests/month | 1,000 | 50,000 | 500,000 |
-| Projects | 3 | 25 | Unlimited |
-| Rate limit | 60/min | 300/min | 1,000/min |
-| Support | Community | Priority | Dedicated |
-
----
-
-## Deploy to Vercel
-
-1. Push to GitHub
-2. Import in [vercel.com](https://vercel.com)
-3. Add environment variables in Vercel dashboard
-4. Deploy
-
-The app works out of the box on Vercel's Edge Runtime.
-
----
+Nischal Khanal — AI systems and automation engineer focused on reliable agents, evaluation, ML systems, and real-world control workflows.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
